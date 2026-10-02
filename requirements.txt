@@ -1,0 +1,4 @@
+# Runtime: the loop is a LangGraph state graph; everything else is the standard library.
+langgraph>=0.2
+# Tests
+pytest>=8
