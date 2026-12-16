@@ -1,4 +1,4 @@
-# langgraph-agent-harness
+# LangGraph agent harness
 
 A production-style harness for a tool-using support agent, plus an explicit **plan → act → verify → decide** loop built with [LangGraph](https://github.com/langchain-ai/langgraph). The agent handles customer-support requests (look up orders, inspect payments, issue refunds) and every model call and tool call goes through a stack of controls. Code, not the model, decides when the run is over.
 
@@ -28,53 +28,17 @@ The judge answers `noul` questions (the probability that a proposition is true) 
 
 ### Controls around every call (the harness)
 
-```mermaid
-flowchart TB
-    subgraph run[once per run]
-        BA[before_agent<br/>RequestClassifier: judge screens scope + injection]
-        AA[after_agent<br/>MemoryWriter: verified conclusions only]
-    end
-    subgraph model[every model call]
-        BM[before_model<br/>PIIRedaction, ModelCallLimit] --> WM[wrap_model_call<br/>ModelRouter: judge picks small/large<br/>RetryWithFallback: retries, then backup model]
-        WM --> AM[after_model<br/>ToolCallLimit, ApprovalGate: human decision for writes]
-    end
-    subgraph tool[every tool call, outermost first]
-        A1[AuditLog] --> A2[ApprovalGate: enforce decision] --> A3[PermissionEnforcer: role allow-list]
-        A3 --> A4[ToolRiskGate: judge scores write vs evidence] --> A5[InjectionFilter: scrub tool output] --> T[(tool)]
-    end
-    BA --> model --> tool --> AA
-```
+![LangGraph agent harness · Architecture and data flow](docs/architecture.svg)
 
 Hooks follow LangChain's [agent middleware](https://docs.langchain.com/oss/python/langchain/middleware) model (`before_agent`, `before_model`, `wrap_model_call`, `after_model`, `wrap_tool_call`, `after_agent`). Wrapper hooks nest with the **first middleware in the list as the outermost wrapper**, so ordering the list in `default_middleware()` is how you order the controls.
 
 ### The verified loop
 
-```mermaid
-flowchart LR
-    S([request]) --> SC[screen] -->|accepted| P[plan<br/>steps + completion criteria]
-    SC -->|declined| F
-    P --> ACT[act<br/>one harnessed model call + its tools] --> V{verify}
-    V --> D[decide]
-    D -->|step passed, more steps| ACT
-    D -->|failed, repairs left| ACT
-    D -->|repeated approach / repairs exhausted| RP[replan] --> ACT
-    D -->|done · blocked · stuck| F[finalize]
-    ACT -->|halt: approval, budget, provider failure| F
-    F --> E([named terminal status])
-```
+![The request moves through screening, planning and execution in the agent harness.](docs/request-flow.svg)
 
 Verification is three layers, cheapest first:
 
-```mermaid
-flowchart LR
-    E[step evidence<br/>tool output only] --> L1{deterministic check}
-    L1 -- no evidence / no required fact / policy block --> FAIL[fail]
-    L1 -- plausible --> L2{judge p satisfied}
-    L2 -- "p ≥ 0.85" --> PASS[pass]
-    L2 -- "p ≤ 0.20" --> FAIL
-    L2 -- uncertain band --> L3{independent LLM checker}
-    L3 --> PASS & FAIL
-```
+![How the harness checks step evidence before it accepts a result.](docs/evidence-checks.svg)
 
 Every run ends in exactly one terminal status: `done`, `declined`, `blocked`, `awaiting_approval`, `stuck`, `budget_exhausted`, `provider_failure` or `failed`.
 
@@ -148,7 +112,7 @@ status  : stuck  (repeated approach after 1 replans)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 python run_demo.py              # all scenarios, offline
 python run_demo.py over-refund  # one scenario
